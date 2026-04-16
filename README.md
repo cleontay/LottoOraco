@@ -1,0 +1,2 @@
+# LottoOraco
+Numbers predictive application 
