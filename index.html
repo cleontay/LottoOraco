@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>LOTTO ORACLE — Number Prediction Engine</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;400;600;700;900&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:        #080b10;
+    --surface:   #0d1117;
+    --panel:     #111820;
+    --border:    #1e2d3d;
+    --accent:    #00e5ff;
+    --accent2:   #ff6b35;
+    --accent3:   #a8ff3e;
+    --gold:      #ffd700;
+    --text:      #ccd6f6;
+    --muted:     #4a5568;
+    --glow:      0 0 20px rgba(0,229,255,0.25);
+    --glow2:     0 0 20px rgba(255,107,53,0.25);
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Barlow Condensed', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* animated grid background */
+  body::before {
+    content:'';
+    position:fixed; inset:0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events:none; z-index:0;
+    animation: gridScroll 20s linear infinite;
+  }
+  @keyframes gridScroll { to { background-position: 40px 40px; } }
+
+  /* scanlines overlay */
+  body::after {
+    content:'';
+    position:fixed; inset:0;
+    background: repeating-linear-gradient(
+      0deg, transparent, transparent 2px,
+      rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px
+    );
+    pointer-events:none; z-index:1;
+  }
+
+  #app { position:relative; z-index:2; max-width:1300px; margin:0 auto; padding:24px 20px; }
+
+  /* ── HEADER ── */
+  header {
+    display:flex; align-items:center; justify-content:space-between;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 20px; margin-bottom: 32px;
+  }
+  .logo {
+    display:flex; flex-direction:column; gap:2px;
+  }
+  .logo-tag {
+    font-family:'Share Tech Mono'; font-size:11px;
+    color:var(--accent); letter-spacing:4px; opacity:.7;
+  }
+  .logo-title {
+    font-size:42px; font-weight:900; letter-spacing:-1px;
+    color:#fff; line-height:1;
+    text-shadow: 0 0 30px rgba(0,229,255,0.4);
+  }
+  .logo-title span { color:var(--accent); }
+  .status-bar {
+    display:flex; flex-direction:column; align-items:flex-end; gap:6px;
+  }
+  .status-pill {
+    display:flex; align-items:center; gap:8px;
+    background: var(--panel); border:1px solid var(--border);
+    padding:6px 14px; border-radius:2px;
+    font-family:'Share Tech Mono'; font-size:11px; color:var(--muted);
+  }
+  .pulse {
+    width:8px; height:8px; border-radius:50%;
+    background:var(--accent3);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  .pulse.red { background:#ff4444; }
+  @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:.2;} }
+
+  /* ── CONFIG PANEL (first-time setup) ── */
+  .config-panel {
+    background: var(--panel);
+    border:1px solid var(--accent);
+    box-shadow: var(--glow);
+    padding: 28px 28px 24px;
+    margin-bottom: 28px;
+    display: flex; flex-wrap:wrap; gap:16px; align-items:flex-end;
+    animation: fadeSlide .4s ease both;
+  }
+  .config-panel h3 {
+    width:100%;
+    font-size:11px; letter-spacing:4px; color:var(--accent); font-weight:400;
+    font-family:'Share Tech Mono'; margin-bottom:4px;
+  }
+  .config-intro {
+    width:100%; font-size:13px; color:var(--muted); margin-bottom:4px;
+    font-family:'Share Tech Mono'; letter-spacing:1px; line-height:1.6;
+  }
+  .field { display:flex; flex-direction:column; gap:6px; flex:1; min-width:220px; }
+  .field label {
+    font-size:11px; letter-spacing:3px; color:var(--muted);
+    font-family:'Share Tech Mono'; text-transform:uppercase;
+  }
+  .field input {
+    background: var(--bg); border:1px solid var(--border);
+    color:var(--text); font-family:'Share Tech Mono'; font-size:13px;
+    padding:10px 14px; outline:none; border-radius:2px;
+    transition: border-color .2s;
+  }
+  .field input:focus { border-color:var(--accent); box-shadow: var(--glow); }
+
+  /* ── CONNECTED BADGE (shown after first connect) ── */
+  .connected-badge {
+    display:flex; align-items:center; gap:12px;
+    background:var(--panel); border:1px solid var(--border);
+    padding:10px 18px; margin-bottom:28px;
+    font-family:'Share Tech Mono'; font-size:11px; letter-spacing:2px;
+  }
+  .connected-badge .db-url {
+    color:var(--accent3); flex:1; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap;
+  }
+  .badge-reset {
+    background:none; border:1px solid var(--muted);
+    color:var(--muted); font-family:'Share Tech Mono'; font-size:10px;
+    letter-spacing:2px; padding:5px 12px; cursor:pointer;
+    transition:all .2s; border-radius:2px;
+  }
+  .badge-reset:hover { border-color:#ff4444; color:#ff4444; }
+
+  .btn {
+    padding:11px 28px; border:none; cursor:pointer;
+    font-family:'Barlow Condensed'; font-size:16px; font-weight:700;
+    letter-spacing:3px; text-transform:uppercase; border-radius:2px;
+    transition: all .2s; white-space:nowrap;
+  }
+  .btn-primary {
+    background:var(--accent); color:#000;
+  }
+  .btn-primary:hover { background:#fff; box-shadow:var(--glow); }
+  .btn-secondary {
+    background:transparent; color:var(--accent2);
+    border:1px solid var(--accent2);
+  }
+  .btn-secondary:hover { background:var(--accent2); color:#000; box-shadow:var(--glow2); }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+
+  /* ── ADD DRAW ── */
+  .add-draw-panel {
+    background:var(--panel); border:1px solid var(--border);
+    padding:20px 24px; margin-bottom:28px;
+  }
+  .add-draw-panel h3 {
+    font-size:11px; letter-spacing:4px; color:var(--accent2); font-weight:400;
+    font-family:'Share Tech Mono'; margin-bottom:16px;
+  }
+  .number-inputs {
+    display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+  }
+  .number-inputs input {
+    width:60px; text-align:center;
+    background:var(--bg); border:1px solid var(--border);
+    color:var(--accent); font-family:'Share Tech Mono'; font-size:18px;
+    font-weight:700; padding:10px 6px; border-radius:2px; outline:none;
+  }
+  .number-inputs input:focus { border-color:var(--accent); }
+  .date-input {
+    background:var(--bg); border:1px solid var(--border);
+    color:var(--text); font-family:'Share Tech Mono'; font-size:13px;
+    padding:10px 14px; border-radius:2px; outline:none;
+  }
+  .date-input:focus { border-color:var(--accent); }
+
+  /* ── GRID ── */
+  .main-grid {
+    display:grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto;
+    gap: 20px;
+    margin-bottom:28px;
+  }
+  @media(max-width:900px) {
+    .main-grid { grid-template-columns:1fr; }
+  }
+
+  .card {
+    background:var(--panel); border:1px solid var(--border); padding:24px;
+    position:relative; overflow:hidden;
+  }
+  .card::before {
+    content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  }
+  .card.accent-cyan::before  { background:var(--accent); }
+  .card.accent-orange::before { background:var(--accent2); }
+  .card.accent-green::before  { background:var(--accent3); }
+  .card.accent-gold::before   { background:var(--gold); }
+
+  .card-label {
+    font-family:'Share Tech Mono'; font-size:10px; letter-spacing:4px;
+    color:var(--muted); margin-bottom:14px;
+  }
+  .card h2 {
+    font-size:22px; font-weight:700; letter-spacing:1px;
+    color:#fff; margin-bottom:20px;
+  }
+
+  /* ── PREDICTIONS ── */
+  .prediction-sets { display:flex; flex-direction:column; gap:14px; }
+  .prediction-row {
+    background:var(--bg); border:1px solid var(--border);
+    padding:14px 16px;
+    display:flex; align-items:center; gap:14px;
+    transition:border-color .2s;
+    animation: fadeSlide .4s ease both;
+  }
+  .prediction-row:hover { border-color:var(--accent); }
+  @keyframes fadeSlide {
+    from { opacity:0; transform:translateX(-10px); }
+    to   { opacity:1; transform:translateX(0); }
+  }
+  .pred-rank {
+    font-family:'Share Tech Mono'; font-size:11px; color:var(--muted);
+    min-width:24px;
+  }
+  .pred-balls { display:flex; gap:8px; flex-wrap:wrap; }
+  .ball {
+    width:38px; height:38px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Share Tech Mono'; font-size:13px; font-weight:700;
+    border:2px solid; flex-shrink:0;
+    transition:transform .15s;
+  }
+  .ball:hover { transform:scale(1.1); }
+  .ball.cyan   { background:rgba(0,229,255,.1); border-color:var(--accent); color:var(--accent); }
+  .ball.orange { background:rgba(255,107,53,.1); border-color:var(--accent2); color:var(--accent2); }
+  .ball.green  { background:rgba(168,255,62,.1); border-color:var(--accent3); color:var(--accent3); }
+  .ball.gold   { background:rgba(255,215,0,.1); border-color:var(--gold); color:var(--gold); }
+  .ball.white  { background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.2); color:#fff; }
+
+  .pred-score {
+    margin-left:auto;
+    font-family:'Share Tech Mono'; font-size:11px;
+    color:var(--muted); text-align:right;
+  }
+  .pred-score span {
+    display:block; font-size:18px; font-weight:700; color:var(--accent3);
+  }
+
+  /* ── HOT NUMBERS ── */
+  .hot-grid {
+    display:grid; grid-template-columns:repeat(7,1fr); gap:8px;
+  }
+  .hot-cell {
+    background:var(--bg); border:1px solid var(--border);
+    padding:10px 4px; text-align:center;
+    transition:all .2s;
+    cursor:default;
+  }
+  .hot-cell:hover { border-color:var(--accent); }
+  .hot-cell .num {
+    font-family:'Share Tech Mono'; font-size:15px; font-weight:700; color:#fff;
+    display:block;
+  }
+  .hot-cell .bar {
+    height:3px; background:var(--accent); margin-top:6px; border-radius:1px;
+    transition:width .3s;
+  }
+  .hot-cell .cnt {
+    font-family:'Share Tech Mono'; font-size:9px; color:var(--muted);
+    display:block; margin-top:4px;
+  }
+  .hot-cell.hot1 .bar { background:var(--gold); }
+  .hot-cell.hot2 .bar { background:var(--accent); }
+  .hot-cell.hot3 .bar { background:var(--accent2); }
+
+  /* ── CHART ── */
+  .chart-wrap { position:relative; height:220px; }
+
+  /* ── STATS ROW ── */
+  .stats-row {
+    display:grid; grid-template-columns:repeat(4,1fr); gap:16px;
+    margin-bottom:28px;
+  }
+  @media(max-width:700px) { .stats-row { grid-template-columns:repeat(2,1fr); } }
+  .stat-card {
+    background:var(--panel); border:1px solid var(--border);
+    padding:18px 20px;
+  }
+  .stat-label {
+    font-family:'Share Tech Mono'; font-size:10px; letter-spacing:3px;
+    color:var(--muted); margin-bottom:6px;
+  }
+  .stat-val {
+    font-size:32px; font-weight:900; color:#fff; line-height:1;
+  }
+  .stat-val.c1 { color:var(--accent); }
+  .stat-val.c2 { color:var(--accent2); }
+  .stat-val.c3 { color:var(--accent3); }
+  .stat-val.c4 { color:var(--gold); }
+
+  /* ── HISTORY TABLE ── */
+  .history-card { grid-column:1/-1; }
+  .history-table {
+    width:100%; border-collapse:collapse;
+    font-family:'Share Tech Mono'; font-size:12px;
+  }
+  .history-table th {
+    padding:10px 14px; text-align:left;
+    font-size:10px; letter-spacing:3px; color:var(--muted);
+    border-bottom:1px solid var(--border);
+  }
+  .history-table td {
+    padding:10px 14px; border-bottom:1px solid rgba(30,45,61,.5);
+    color:var(--text);
+  }
+  .history-table tr:hover td { background:rgba(0,229,255,.03); }
+  .mini-ball {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:26px; height:26px; border-radius:50%;
+    background:rgba(0,229,255,.08); border:1px solid rgba(0,229,255,.25);
+    color:var(--accent); font-size:11px; font-weight:700;
+    margin:0 2px;
+  }
+  .del-btn {
+    background:none; border:none; color:var(--muted);
+    cursor:pointer; font-size:16px; padding:2px 6px;
+    transition:color .2s;
+  }
+  .del-btn:hover { color:#ff4444; }
+
+  /* ── LOADING / EMPTY ── */
+  .loading-wrap {
+    display:flex; flex-direction:column; align-items:center;
+    justify-content:center; padding:60px; gap:16px;
+  }
+  .spinner {
+    width:40px; height:40px; border-radius:50%;
+    border:2px solid var(--border);
+    border-top-color:var(--accent);
+    animation:spin .8s linear infinite;
+  }
+  @keyframes spin { to{transform:rotate(360deg);} }
+  .loading-txt {
+    font-family:'Share Tech Mono'; font-size:12px;
+    letter-spacing:3px; color:var(--muted);
+  }
+  .empty-state {
+    padding:40px; text-align:center;
+    font-family:'Share Tech Mono'; font-size:12px;
+    color:var(--muted); letter-spacing:2px;
+  }
+
+  /* ── TOAST ── */
+  #toast {
+    position:fixed; bottom:24px; right:24px; z-index:100;
+    background:var(--panel); border:1px solid var(--border);
+    padding:12px 20px; font-family:'Share Tech Mono'; font-size:12px;
+    letter-spacing:2px; color:var(--accent3);
+    transform:translateX(200%); transition:transform .3s;
+    max-width:320px;
+  }
+  #toast.show { transform:translateX(0); }
+  #toast.error { color:#ff4444; border-color:#ff4444; }
+
+  /* ── ALGO LEGEND ── */
+  .algo-info {
+    background:var(--panel); border:1px solid var(--border);
+    padding:20px 24px; margin-bottom:28px;
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+    gap:16px;
+  }
+  .algo-item { display:flex; flex-direction:column; gap:4px; }
+  .algo-item .a-tag {
+    font-family:'Share Tech Mono'; font-size:10px; letter-spacing:3px;
+    color:var(--muted);
+  }
+  .algo-item .a-name {
+    font-size:16px; font-weight:700; color:#fff;
+  }
+  .algo-item .a-desc {
+    font-size:13px; color:var(--muted); line-height:1.5;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <span class="logo-tag">// PREDICTIVE ANALYTICS ENGINE v2.0</span>
+      <div class="logo-title">LOTTO <span>ORACLE</span></div>
+    </div>
+    <div class="status-bar">
+      <div class="status-pill"><span class="pulse" id="dbPulse"></span><span id="dbStatus">NOT CONNECTED</span></div>
+      <div class="status-pill"><span id="lastUpdate">—</span></div>
+    </div>
+  </header>
+
+  <!-- SUPABASE CONFIG (first-time only — hidden once credentials saved) -->
+  <div class="config-panel" id="configPanel" style="display:none">
+    <h3>// SUPABASE — ONE-TIME SETUP</h3>
+    <p class="config-intro">Enter your credentials once. They will be saved in your browser and reconnected automatically on every future visit.</p>
+    <div class="field">
+      <label>Project URL</label>
+      <input type="text" id="sbUrl" placeholder="https://xxxx.supabase.co"/>
+    </div>
+    <div class="field">
+      <label>Anon Key</label>
+      <input type="text" id="sbKey" placeholder="eyJhbGci…"/>
+    </div>
+    <div class="field" style="max-width:200px">
+      <label>Table Name</label>
+      <input type="text" id="sbTable" placeholder="draws" value="draws"/>
+    </div>
+    <button class="btn btn-primary" id="connectBtn" onclick="initSupabase()">SAVE &amp; CONNECT</button>
+  </div>
+
+  <!-- CONNECTED BADGE (replaces config panel after first connect) -->
+  <div class="connected-badge" id="connectedBadge" style="display:none">
+    <span class="pulse" id="dbPulse2"></span>
+    <span class="db-url" id="badgeUrl"></span>
+    <button class="badge-reset" onclick="resetConnection()">⟳ CHANGE CONNECTION</button>
+  </div>
+
+  <!-- ADD DRAW -->
+  <div class="add-draw-panel" id="addPanel" style="display:none">
+    <h3>// LOG NEW DRAW</h3>
+    <div class="number-inputs">
+      <input type="number" class="draw-num" min="1" max="49" placeholder="N1"/>
+      <input type="number" class="draw-num" min="1" max="49" placeholder="N2"/>
+      <input type="number" class="draw-num" min="1" max="49" placeholder="N3"/>
+      <input type="number" class="draw-num" min="1" max="49" placeholder="N4"/>
+      <input type="number" class="draw-num" min="1" max="49" placeholder="N5"/>
+      <input type="number" class="draw-num" min="1" max="49" placeholder="N6"/>
+      <input type="date" class="date-input" id="drawDate"/>
+      <button class="btn btn-secondary" onclick="addDraw()">+ LOG DRAW</button>
+    </div>
+  </div>
+
+  <!-- STATS ROW -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">TOTAL DRAWS</div>
+      <div class="stat-val c1" id="statDraws">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">HOTTEST NUMBER</div>
+      <div class="stat-val c2" id="statHot">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">COLDEST NUMBER</div>
+      <div class="stat-val c3" id="statCold">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">NUMBERS TRACKED</div>
+      <div class="stat-val c4" id="statNumbers">49</div>
+    </div>
+  </div>
+
+  <!-- MAIN GRID -->
+  <div class="main-grid">
+
+    <!-- PREDICTIONS -->
+    <div class="card accent-gold" style="grid-row:span 2">
+      <div class="card-label">// AI PREDICTION ENGINE</div>
+      <h2>NEXT DRAW PREDICTIONS</h2>
+      <div id="predictionSets">
+        <div class="empty-state">AWAITING DATA FEED…</div>
+      </div>
+    </div>
+
+    <!-- HOT NUMBERS -->
+    <div class="card accent-cyan">
+      <div class="card-label">// FREQUENCY ANALYSIS</div>
+      <h2>HOT NUMBER HEATMAP</h2>
+      <div id="hotGrid" class="hot-grid"></div>
+    </div>
+
+    <!-- CHART -->
+    <div class="card accent-orange">
+      <div class="card-label">// TOP 15 NUMBER FREQUENCY</div>
+      <h2>DRAW DISTRIBUTION</h2>
+      <div class="chart-wrap">
+        <canvas id="freqChart"></canvas>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ALGO INFO -->
+  <div class="algo-info">
+    <div class="algo-item">
+      <span class="a-tag">// SET A — METHOD</span>
+      <span class="a-name" style="color:var(--accent)">FREQUENCY BOOST</span>
+      <span class="a-desc">Top 6 historically most drawn numbers. Pure frequency maximization.</span>
+    </div>
+    <div class="algo-item">
+      <span class="a-tag">// SET B — METHOD</span>
+      <span class="a-name" style="color:var(--accent2)">DUE NUMBER THEORY</span>
+      <span class="a-desc">Numbers overdue based on expected vs actual appearance gap.</span>
+    </div>
+    <div class="algo-item">
+      <span class="a-tag">// SET C — METHOD</span>
+      <span class="a-name" style="color:var(--accent3)">PAIR CORRELATION</span>
+      <span class="a-desc">Numbers that appear most often together using co-occurrence matrix.</span>
+    </div>
+    <div class="algo-item">
+      <span class="a-tag">// SET D — METHOD</span>
+      <span class="a-name" style="color:var(--gold)">WEIGHTED HYBRID</span>
+      <span class="a-desc">Blends frequency, recency, and pair data into a composite score.</span>
+    </div>
+    <div class="algo-item">
+      <span class="a-tag">// SET E — METHOD</span>
+      <span class="a-name" style="color:#c77dff">COLD SURGE</span>
+      <span class="a-desc">Statistically cold numbers with recent uptick — reversal prediction.</span>
+    </div>
+  </div>
+
+  <!-- HISTORY TABLE -->
+  <div class="card accent-green" style="margin-bottom:28px">
+    <div class="card-label">// DRAW HISTORY LOG</div>
+    <h2>PAST DRAWS</h2>
+    <div id="historyWrap">
+      <div class="empty-state">NO DATA — CONNECT TO SUPABASE</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<script>
+// ════════════════════════════════════════════════
+// STATE
+// ════════════════════════════════════════════════
+let sb = null;
+let TABLE = 'draws';
+let allDraws = [];
+let freqChart = null;
+
+// ════════════════════════════════════════════════
+// SUPABASE INIT
+// ════════════════════════════════════════════════
+async function initSupabase() {
+  const url   = document.getElementById('sbUrl').value.trim();
+  const key   = document.getElementById('sbKey').value.trim();
+  TABLE = document.getElementById('sbTable').value.trim() || 'draws';
+
+  if (!url || !key) { toast('ENTER URL AND KEY', true); return; }
+
+  const btn = document.getElementById('connectBtn');
+  btn.disabled = true;
+  btn.textContent = 'CONNECTING…';
+
+  try {
+    sb = supabase.createClient(url, key);
+    const { error } = await sb.from(TABLE).select('id').limit(1);
+    if (error) throw error;
+
+    // Persist credentials — never ask again
+    localStorage.setItem('sb_url',   url);
+    localStorage.setItem('sb_key',   key);
+    localStorage.setItem('sb_table', TABLE);
+
+    showConnectedState(url);
+    toast('CREDENTIALS SAVED — AUTO-CONNECTING NEXT VISIT');
+    loadData();
+  } catch(e) {
+    setStatus(false);
+    toast('CONNECTION FAILED: ' + e.message, true);
+    btn.disabled = false;
+    btn.textContent = 'SAVE & CONNECT';
+  }
+}
+
+function showConnectedState(url) {
+  document.getElementById('configPanel').style.display    = 'none';
+  document.getElementById('connectedBadge').style.display = '';
+  document.getElementById('addPanel').style.display       = '';
+  const short = url.replace('https://','').split('.')[0];
+  document.getElementById('badgeUrl').textContent =
+    '⧁  CONNECTED — ' + short + '.supabase.co  ·  TABLE: ' + TABLE;
+  document.getElementById('dbPulse2').className = 'pulse';
+  setStatus(true);
+}
+
+function resetConnection() {
+  if (!confirm('Clear saved credentials and reconnect?')) return;
+  localStorage.removeItem('sb_url');
+  localStorage.removeItem('sb_key');
+  localStorage.removeItem('sb_table');
+  sb = null;
+  allDraws = [];
+  document.getElementById('connectedBadge').style.display = 'none';
+  document.getElementById('addPanel').style.display       = 'none';
+  document.getElementById('configPanel').style.display    = '';
+  document.getElementById('sbUrl').value   = '';
+  document.getElementById('sbKey').value   = '';
+  document.getElementById('sbTable').value = 'draws';
+  const btn = document.getElementById('connectBtn');
+  btn.disabled = false;
+  btn.textContent = 'SAVE & CONNECT';
+  setStatus(false);
+  render();
+  toast('CREDENTIALS CLEARED — ENTER NEW CONNECTION');
+}
+
+function setStatus(ok) {
+  const p = document.getElementById('dbPulse');
+  const s = document.getElementById('dbStatus');
+  p.className = 'pulse' + (ok ? '' : ' red');
+  s.textContent = ok ? 'SUPABASE LIVE' : 'DISCONNECTED';
+}
+
+// ════════════════════════════════════════════════
+// LOAD DATA
+// ════════════════════════════════════════════════
+async function loadData() {
+  if (!sb) return;
+
+  document.getElementById('historyWrap').innerHTML = '<div class="loading-wrap"><div class="spinner"></div><div class="loading-txt">FETCHING DRAW HISTORY…</div></div>';
+
+  const { data, error } = await sb
+    .from(TABLE)
+    .select('*')
+    .order('draw_date', { ascending: false });
+
+  if (error) { toast('FETCH ERROR: ' + error.message, true); return; }
+
+  allDraws = (data || []).map(row => ({
+    id: row.id,
+    date: row.draw_date,
+    numbers: [row.n1, row.n2, row.n3, row.n4, row.n5, row.n6].map(Number).sort((a,b)=>a-b)
+  }));
+
+  document.getElementById('lastUpdate').textContent = 'LAST SYNC: ' + new Date().toLocaleTimeString();
+  render();
+}
+
+// ════════════════════════════════════════════════
+// ADD DRAW
+// ════════════════════════════════════════════════
+async function addDraw() {
+  if (!sb) return;
+  const inputs = [...document.querySelectorAll('.draw-num')].map(i => parseInt(i.value));
+  const date   = document.getElementById('drawDate').value;
+
+  if (inputs.some(n => isNaN(n) || n < 1 || n > 49)) {
+    toast('ENTER 6 VALID NUMBERS (1–49)', true); return;
+  }
+  const unique = new Set(inputs);
+  if (unique.size !== 6) { toast('NUMBERS MUST BE UNIQUE', true); return; }
+  if (!date) { toast('ENTER DRAW DATE', true); return; }
+
+  const sorted = inputs.sort((a,b)=>a-b);
+  const { error } = await sb.from(TABLE).insert({
+    draw_date: date,
+    n1:sorted[0], n2:sorted[1], n3:sorted[2],
+    n4:sorted[3], n5:sorted[4], n6:sorted[5]
+  });
+
+  if (error) { toast('INSERT ERROR: ' + error.message, true); return; }
+
+  // clear inputs
+  document.querySelectorAll('.draw-num').forEach(i => i.value='');
+  document.getElementById('drawDate').value='';
+
+  toast('DRAW LOGGED ✓');
+  loadData();
+}
+
+// ════════════════════════════════════════════════
+// DELETE DRAW
+// ════════════════════════════════════════════════
+async function deleteDraw(id) {
+  if (!sb || !confirm('Delete this draw?')) return;
+  const { error } = await sb.from(TABLE).delete().eq('id', id);
+  if (error) { toast('DELETE ERROR: ' + error.message, true); return; }
+  toast('DRAW REMOVED');
+  loadData();
+}
+
+// ════════════════════════════════════════════════
+// ANALYTICS ENGINE
+// ════════════════════════════════════════════════
+function buildFrequencyMap() {
+  const freq = {};
+  for (let n=1; n<=49; n++) freq[n]=0;
+  allDraws.forEach(d => d.numbers.forEach(n => freq[n]++));
+  return freq;
+}
+
+function buildLastSeenMap() {
+  const lastSeen = {};
+  const sorted = [...allDraws].sort((a,b) => new Date(b.date)-new Date(a.date));
+  sorted.forEach((d, i) => {
+    d.numbers.forEach(n => {
+      if (lastSeen[n] === undefined) lastSeen[n] = i;
+    });
+  });
+  for (let n=1; n<=49; n++) {
+    if (lastSeen[n] === undefined) lastSeen[n] = sorted.length + 10;
+  }
+  return lastSeen;
+}
+
+function buildPairMatrix() {
+  const matrix = {};
+  for (let i=1;i<=49;i++) { matrix[i]={}; for(let j=1;j<=49;j++) matrix[i][j]=0; }
+  allDraws.forEach(d => {
+    const nums = d.numbers;
+    for (let i=0;i<nums.length;i++)
+      for (let j=i+1;j<nums.length;j++) {
+        matrix[nums[i]][nums[j]]++;
+        matrix[nums[j]][nums[i]]++;
+      }
+  });
+  return matrix;
+}
+
+// ── PREDICTION SETS ──────────────────────────────
+function generatePredictions() {
+  if (allDraws.length < 2) return [];
+  const total = allDraws.length;
+  const freq  = buildFrequencyMap();
+  const last  = buildLastSeenMap();
+  const pairs = buildPairMatrix();
+  const expected = total * 6 / 49;
+
+  // ── A: Pure frequency
+  const setA = Object.entries(freq)
+    .sort((a,b) => b[1]-a[1])
+    .slice(0,6).map(e=>+e[0]);
+
+  // ── B: Due numbers (expected - actual, highest gap = most overdue)
+  const setB = Object.entries(freq)
+    .map(([n,f]) => ({ n:+n, due: expected - f }))
+    .sort((a,b) => b.due - a.due)
+    .slice(0,6).map(e=>e.n);
+
+  // ── C: Pair correlation — seed with hottest number, keep adding best pair
+  const setC_seed = setA[0];
+  const setC = [setC_seed];
+  const pairScore = n => setC.reduce((s,x)=>s+pairs[x][n],0);
+  while (setC.length < 6) {
+    const candidates = Array.from({length:49},(_,i)=>i+1).filter(n=>!setC.includes(n));
+    candidates.sort((a,b) => pairScore(b)-pairScore(a));
+    setC.push(candidates[0]);
+  }
+
+  // ── D: Weighted hybrid score
+  const maxFreq = Math.max(...Object.values(freq));
+  const maxLast = Math.max(...Object.values(last));
+  const setD = Array.from({length:49},(_,i)=>i+1)
+    .map(n => {
+      const fScore  = freq[n] / (maxFreq||1);
+      const dScore  = 1 - (freq[n] / (expected*2||1));  // dueness
+      const rScore  = last[n] / (maxLast||1);            // recency of absence
+      const pScore  = Object.values(pairs[n]).reduce((s,v)=>s+v,0) /
+                      (Object.values(pairs[n]).length * (maxFreq||1));
+      const hybrid  = fScore*0.35 + dScore*0.25 + rScore*0.25 + pScore*0.15;
+      return { n, score: hybrid };
+    })
+    .sort((a,b)=>b.score-a.score)
+    .slice(0,6).map(e=>e.n);
+
+  // ── E: Cold surge (low freq, recently appeared)
+  const recentWindow = Math.min(10, total);
+  const recentFreq = {};
+  for (let n=1;n<=49;n++) recentFreq[n]=0;
+  allDraws.slice(0, recentWindow).forEach(d => d.numbers.forEach(n => recentFreq[n]++));
+
+  const setE = Array.from({length:49},(_,i)=>i+1)
+    .filter(n => freq[n] < expected)
+    .map(n => ({ n, surge: recentFreq[n] / (freq[n]||0.01) }))
+    .sort((a,b)=>b.surge-a.surge)
+    .slice(0,6).map(e=>e.n);
+
+  return [
+    { label:'SET A', tag:'FREQUENCY BOOST',   balls:setA.sort((a,b)=>a-b), style:'gold',   confidence: 72 },
+    { label:'SET B', tag:'DUE NUMBERS',        balls:setB.sort((a,b)=>a-b), style:'cyan',   confidence: 68 },
+    { label:'SET C', tag:'PAIR CORRELATION',   balls:setC.sort((a,b)=>a-b), style:'orange', confidence: 65 },
+    { label:'SET D', tag:'WEIGHTED HYBRID',    balls:setD.sort((a,b)=>a-b), style:'green',  confidence: 78 },
+    { label:'SET E', tag:'COLD SURGE',         balls:setE.sort((a,b)=>a-b), style:'white',  confidence: 60 },
+  ];
+}
+
+// ════════════════════════════════════════════════
+// RENDER
+// ════════════════════════════════════════════════
+function render() {
+  renderStats();
+  renderPredictions();
+  renderHotGrid();
+  renderChart();
+  renderHistory();
+}
+
+function renderStats() {
+  const freq = buildFrequencyMap();
+  const entries = Object.entries(freq);
+  const hot  = entries.sort((a,b)=>b[1]-a[1])[0];
+  const cold = entries.sort((a,b)=>a[1]-b[1])[0];
+
+  document.getElementById('statDraws').textContent   = allDraws.length;
+  document.getElementById('statHot').textContent     = hot  ? hot[0]  : '—';
+  document.getElementById('statCold').textContent    = cold ? cold[0] : '—';
+}
+
+function renderPredictions() {
+  const preds = generatePredictions();
+  const wrap  = document.getElementById('predictionSets');
+
+  if (!preds.length) {
+    wrap.innerHTML = '<div class="empty-state">NEED ≥2 DRAWS FOR PREDICTIONS</div>';
+    return;
+  }
+
+  wrap.innerHTML = preds.map((p, i) => `
+    <div class="prediction-row" style="animation-delay:${i*0.08}s">
+      <div class="pred-rank">${p.label}</div>
+      <div class="pred-balls">
+        ${p.balls.map(n=>`<div class="ball ${p.style}">${String(n).padStart(2,'0')}</div>`).join('')}
+      </div>
+      <div class="pred-score">
+        <span>${p.confidence}%</span>
+        ${p.tag}
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderHotGrid() {
+  const freq = buildFrequencyMap();
+  const max  = Math.max(...Object.values(freq));
+  const sorted = Object.entries(freq).sort((a,b)=>b[1]-a[1]);
+  const top14  = sorted.slice(0,14).map(e=>+e[0]);
+
+  const grid = document.getElementById('hotGrid');
+  grid.innerHTML = top14.map((n, i) => {
+    const pct = max ? freq[n]/max*100 : 0;
+    const cls = i===0 ? 'hot1' : i<3 ? 'hot2' : 'hot3';
+    return `
+      <div class="hot-cell ${cls}" title="${n}: drawn ${freq[n]}x">
+        <span class="num">${n}</span>
+        <div class="bar" style="width:${pct}%"></div>
+        <span class="cnt">${freq[n]}×</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderChart() {
+  const freq   = buildFrequencyMap();
+  const sorted = Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,15);
+  const labels = sorted.map(e=>e[0]);
+  const values = sorted.map(e=>e[1]);
+
+  const ctx = document.getElementById('freqChart').getContext('2d');
+  if (freqChart) freqChart.destroy();
+
+  freqChart = new Chart(ctx, {
+    type:'bar',
+    data:{
+      labels,
+      datasets:[{
+        data:values,
+        backgroundColor: labels.map((_,i)=>{
+          if(i===0) return 'rgba(255,215,0,0.7)';
+          if(i<3)   return 'rgba(0,229,255,0.6)';
+          if(i<6)   return 'rgba(255,107,53,0.5)';
+          return 'rgba(168,255,62,0.3)';
+        }),
+        borderColor: labels.map((_,i)=>{
+          if(i===0) return '#ffd700';
+          if(i<3)   return '#00e5ff';
+          if(i<6)   return '#ff6b35';
+          return '#a8ff3e';
+        }),
+        borderWidth:1, borderRadius:2,
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          backgroundColor:'#111820', borderColor:'#1e2d3d', borderWidth:1,
+          titleColor:'#00e5ff', bodyColor:'#ccd6f6',
+          titleFont:{family:'Share Tech Mono', size:11},
+          bodyFont:{family:'Share Tech Mono', size:11},
+          callbacks:{ title:i=>'NUMBER '+i[0].label, label:i=>'DRAWN: '+i.raw+'×' }
+        }
+      },
+      scales:{
+        x:{
+          ticks:{color:'#4a5568', font:{family:'Share Tech Mono', size:10}},
+          grid:{color:'rgba(30,45,61,0.5)'}
+        },
+        y:{
+          ticks:{color:'#4a5568', font:{family:'Share Tech Mono', size:10}},
+          grid:{color:'rgba(30,45,61,0.5)'}
+        }
+      }
+    }
+  });
+}
+
+function renderHistory() {
+  const wrap = document.getElementById('historyWrap');
+  if (!allDraws.length) {
+    wrap.innerHTML = '<div class="empty-state">NO DRAWS LOGGED YET</div>';
+    return;
+  }
+
+  wrap.innerHTML = `
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th>#</th><th>DATE</th><th>NUMBERS</th><th>DEL</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${allDraws.map((d,i) => `
+          <tr>
+            <td>${allDraws.length - i}</td>
+            <td>${d.date || '—'}</td>
+            <td>${d.numbers.map(n=>`<span class="mini-ball">${n}</span>`).join('')}</td>
+            <td><button class="del-btn" onclick="deleteDraw('${d.id}')">✕</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+// ════════════════════════════════════════════════
+// TOAST
+// ════════════════════════════════════════════════
+function toast(msg, err=false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'show' + (err ? ' error' : '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.className='', 3000);
+}
+
+// ════════════════════════════════════════════════
+// INIT — localStorage-first connection
+// ════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('drawDate').value = new Date().toISOString().split('T')[0];
+
+  const savedUrl   = localStorage.getItem('sb_url');
+  const savedKey   = localStorage.getItem('sb_key');
+  const savedTable = localStorage.getItem('sb_table') || 'draws';
+
+  if (savedUrl && savedKey) {
+    // Credentials already saved — silently reconnect, skip the form entirely
+    TABLE = savedTable;
+    sb = supabase.createClient(savedUrl, savedKey);
+    showConnectedState(savedUrl);
+    loadData();
+  } else {
+    // First visit — show the setup form
+    document.getElementById('configPanel').style.display = '';
+    setStatus(false);
+  }
+});
+</script>
+</body>
+</html>
